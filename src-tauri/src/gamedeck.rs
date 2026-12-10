@@ -93,7 +93,9 @@ pub fn summarize(root: &str) -> Result<DataRootSummary, String> {
                 .map(Path::new)
                 .map(Path::is_file)
                 .unwrap_or(false);
-            configured_cover || deterministic.contains_key(id) || has_cached_icon(&root, id, kind)
+            configured_cover
+                || deterministic.contains_key(&cover_hash(id))
+                || has_cached_icon(&root, id, kind)
         })
         .count();
     let layout_version = read_json(&root.join("layout.json"))
@@ -144,7 +146,8 @@ fn library_games(root: &str, category: &str) -> Result<Vec<LibraryGame>, String>
             .and_then(Value::as_str)
             .map(PathBuf::from)
             .filter(|path| path.is_file());
-        let cover_path = configured_cover.or_else(|| deterministic.get(id).cloned());
+        let cover_path =
+            configured_cover.or_else(|| deterministic.get(&cover_hash(id)).cloned());
         let kind = record
             .get("kind")
             .and_then(Value::as_str)
@@ -623,6 +626,47 @@ mod tests {
         let indie = indie_games(root.to_string_lossy().as_ref()).unwrap();
         assert_eq!(indie.len(), 1);
         assert_eq!(indie[0].name, "Indie");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn deterministic_cover_file_updates_library_artwork_state() {
+        let root = std::env::temp_dir().join(format!(
+            "gamedecktools-deterministic-cover-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        fs::create_dir_all(root.join("state")).unwrap();
+        fs::create_dir_all(root.join("cache")).unwrap();
+        fs::create_dir_all(root.join("covers")).unwrap();
+        fs::write(root.join("state").join("config.json"), b"{}").unwrap();
+        let game_id = "flash/deterministic.swf";
+        let cover = root
+            .join("covers")
+            .join(format!("{}.jpg", cover_hash(game_id)));
+        fs::write(&cover, b"\xFF\xD8\xFFcover").unwrap();
+        fs::write(
+            root.join("cache").join("library-scan.json"),
+            serde_json::to_vec(&json!({
+                "lastScan": [{
+                    "id": game_id,
+                    "name": "Deterministic",
+                    "kind": "swf",
+                    "category": "flash",
+                    "path": "D:/Deterministic.swf"
+                }]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let games = flash_games(root.to_string_lossy().as_ref()).unwrap();
+        assert_eq!(games.len(), 1);
+        assert!(games[0].has_cover);
+        assert_eq!(games[0].cover_path.as_deref(), Some(cover.to_string_lossy().as_ref()));
         let _ = fs::remove_dir_all(root);
     }
 

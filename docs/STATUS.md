@@ -17,6 +17,9 @@ The first functional version is implemented:
 - Standalone cover writes remain blocked while GameDeck is running.
 - Managed cover files use the GameDeck-compatible 20-character SHA-1 name and
   remove older same-game extensions after a successful write.
+- Flash artwork status resolves the deterministic cover hash immediately after
+  writing, so managed cover updates move games from “missing” to “covered”
+  without restarting Tools.
 - Flash covers can be searched, selected, downloaded, and written into a
   GameDeck portable data directory.
 - “一键补齐” fills every missing cover with the first valid result and skips
@@ -64,7 +67,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 Last result:
 
-- 12 local tests passed.
+- 13 local tests passed.
 - 5 live network tests ignored by default.
 - 0 failures.
 
