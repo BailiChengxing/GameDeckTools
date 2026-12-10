@@ -4,6 +4,11 @@ GameDeck Tools is an independent Tauri desktop utility for enriching a portable
 GameDeck data directory. It does not import GameDeck source code or add network
 features to GameDeck.
 
+## Documentation
+
+- [Durable product and architecture context](docs/CONTEXT.md)
+- [Current verification status and known gaps](docs/STATUS.md)
+
 ## Features
 
 ### Flash covers
