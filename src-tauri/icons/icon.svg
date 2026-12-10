@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="gd-gradient" x1="128" y1="64" x2="896" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7385ff"/>
+      <stop offset="1" stop-color="#4b5ecc"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="232" fill="url(#gd-gradient)"/>
+  <text
+    x="512"
+    y="690"
+    fill="#ffffff"
+    font-family="Segoe UI, Microsoft YaHei UI, sans-serif"
+    font-size="390"
+    font-weight="800"
+    letter-spacing="34"
+    text-anchor="middle"
+  >GD</text>
+</svg>

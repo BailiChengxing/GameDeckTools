@@ -11,6 +11,12 @@ belong in `docs/CONTEXT.md`.
 
 The first functional version is implemented:
 
+- GameDeck-launched managed sessions accept `--data-root` and
+  `--managed-by-gamedeck`, lock the selected data root, and enable live cover
+  writes without modifying `config.json`.
+- Standalone cover writes remain blocked while GameDeck is running.
+- Managed cover files use the GameDeck-compatible 20-character SHA-1 name and
+  remove older same-game extensions after a successful write.
 - Flash covers can be searched, selected, downloaded, and written into a
   GameDeck portable data directory.
 - “一键补齐” fills every missing cover with the first valid result and skips
@@ -19,6 +25,13 @@ The first functional version is implemented:
 - 7k7k parses the real search section instead of the promotional game list.
 - 7k7k returns at most one candidate by default.
 - Candidate previews are proxied through Rust to avoid hotlink failures.
+- The Handler page's “Open directory” action validates the directory in Rust
+  and opens it in Explorer.
+- The handler download directory defaults to `download` beside
+  `gamedecktools.exe`, is created during application startup, and migrates
+  files from the former Documents-based default.
+- Flash EXE/LNK icon-cache entries are recognized as existing artwork and are
+  skipped by auto-fill.
 - SplitScreen Hub handlers can be searched by game name.
 - The handler `.nc` package can be downloaded, `handler.js` extracted, and the
   required Nucleus markers validated.
@@ -30,7 +43,8 @@ The first functional version is implemented:
 - Cover result cards use content-sized rows with an independently scrolling
   results area, so the “设为封面” action remains visible.
 
-No GameDeck source files were modified.
+The GameDeck companion integration is implemented separately in the GameDeck
+repository.
 
 ## Verified checks
 
@@ -50,7 +64,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 Last result:
 
-- 8 local tests passed.
+- 12 local tests passed.
 - 5 live network tests ignored by default.
 - 0 failures.
 
@@ -75,13 +89,21 @@ Verified cases:
 
 ## Distribution status
 
-The user requested no repackaging after the latest UI fixes.
+- Source, frontend `dist/`, and the standalone release executable with embedded
+  frontend assets are current.
+- `src-tauri/target/debug/gamedecktools.exe` requires the Vite development
+  server and cannot be opened directly.
+- The direct-run executable is:
 
-- Source and frontend `dist/` output are current.
-- Existing release and NSIS artifacts are stale and are not the source of
-  truth.
+```text
+src-tauri/target/release/gamedecktools.exe
+```
+
 - Run `npm run tauri build` only when the user explicitly requests a new
   distributable.
+- The current release executable has been copied to
+  `GameDeck/resources/tools/gamedecktools.exe`; both copies have the same
+  SHA-256 hash.
 - For normal development use:
 
 ```powershell
@@ -111,6 +133,9 @@ Vite hot reload.
 - Handler search must call the Rust `search_handlers` command. The frontend
   WebSocket implementation was removed because WebView network behavior was
   unreliable.
+- Handler directory opening must call the Rust
+  `open_handler_download_directory` command; `opener:default` does not grant
+  `open_path`.
 - Handler package downloads require `currentPackage` and `currentVersion`.
 - Cover writes re-read the current config immediately before replacement.
 - `state/config.json.gamedecktools.bak` is updated before each cover write.

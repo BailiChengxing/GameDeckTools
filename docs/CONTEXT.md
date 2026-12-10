@@ -2,9 +2,9 @@
 
 ## Purpose
 
-GameDeckTools is a standalone Windows desktop utility that enriches an existing
-GameDeck portable data directory. GameDeck itself must not gain an Internet
-dependency through this work.
+GameDeckTools is a Windows desktop utility that enriches an existing GameDeck
+portable data directory. GameDeck itself must not gain an Internet dependency
+through this work.
 
 The utility currently provides two independent workflows:
 
@@ -15,10 +15,15 @@ The utility currently provides two independent workflows:
 ## Product boundaries
 
 - GameDeckTools is a separate Tauri application. Do not import GameDeck source
-  code or add this utility to the GameDeck build.
-- The utility connects the products only through GameDeck's portable data
-  format and downloaded files.
-- Cover enrichment may modify `data/state/config.json` and `data/covers/`.
+  code or integrate its source into the GameDeck build. GameDeck may distribute
+  a prebuilt GameDeckTools executable as an external resource.
+- The utility connects the products only through command-line arguments,
+  GameDeck's portable data format, and downloaded files.
+- Standalone cover enrichment may modify `data/state/config.json` and
+  `data/covers/` only while GameDeck is stopped.
+- Managed cover enrichment may run while GameDeck is active, but writes only
+  deterministic files under `data/covers/` and never modifies
+  `data/state/config.json`.
 - Handler support must not modify GameDeck handler files, `data/coop`, or same
   screen presets. The user imports the downloaded `.js` file manually.
 - GameDeck must remain usable offline. Network work belongs only in
@@ -32,7 +37,9 @@ The utility currently provides two independent workflows:
 - Desktop shell: Tauri 2.
 - Backend: Rust commands in `src-tauri/src/`.
 - Settings persistence: browser `localStorage` for the selected GameDeck data
-  root and handler download directory.
+  root and handler download directory. A managed `--data-root` argument
+  overrides and locks the data root without replacing the remembered standalone
+  root.
 - Cover network work and HTML parsing: Rust with `reqwest` and `scraper`.
 - Hub search: Rust WebSocket client speaking the public Meteor DDP protocol.
 - Hub package extraction: Rust ZIP reader, followed by static JavaScript
@@ -68,12 +75,17 @@ Important behavior:
   `flash`.
 - Independent games come from entries whose `category` is `indie`.
 - Game identity is `lastScan[].id`.
+- Flash `exe` and `lnk` entries use GameDeck's extracted icon cache at
+  `cache/icons/icon-v*-<sha1(gameId)[:20]>.png`.
 - A user-facing name comes from `config.games[id].name` first, then the scan
   record name.
 - A configured cover comes from `config.games[id].cover`.
-- Cover images are stored under `data/covers/`. The configured absolute path is
-  authoritative; the deterministic SHA-1-based filename is only an
-  implementation detail.
+- A game is considered to have artwork when its configured cover file exists or
+  its EXE/LNK icon cache entry exists. SWF entries do not use this icon rule.
+- Cover images are stored under `data/covers/`. In standalone mode, the
+  configured absolute path is authoritative. In managed mode, GameDeck-compatible
+  deterministic cover files under `data/covers/` become the persisted user cover
+  without changing `config.json`.
 - Before replacing `config.json`, the original is copied to
   `state/config.json.gamedecktools.bak`.
 - Unknown configuration fields must be preserved. Never reconstruct the whole
@@ -82,7 +94,8 @@ Important behavior:
 
 ## Cover workflow
 
-1. The user selects the GameDeck `data` directory.
+1. In managed mode the data directory comes from `--data-root`; otherwise the
+   user selects the GameDeck `data` directory.
 2. The UI loads Flash games and their current cover state.
 3. The search query defaults to the displayed game name but remains editable.
 4. The backend queries 4399 and 7k7k concurrently.
@@ -96,23 +109,26 @@ Important behavior:
    so WebView hotlink restrictions do not produce empty cards.
 8. The user selects a result or uses the first valid result.
 9. The backend downloads the image with a source-page `Referer`, validates the
-   file signature and size, stores it, and updates only the target game's
-   `cover` field.
+   file signature and size, and stores one deterministic cover file. Standalone
+   mode also updates only the target game's `cover` field; managed mode never
+   modifies `config.json`.
 
 4399 search pages are GBK-encoded. Decode them with `encoding_rs::GBK` before
 parsing. 7k7k search pages use UTF-8.
 
 The “一键补齐” workflow:
 
-1. Refuses to start while GameDeck is running.
-2. Selects Flash games without a usable cover file.
+1. In standalone mode, refuses to start while GameDeck is running. Managed mode
+   runs while GameDeck is active and limits writes to deterministic cover files.
+2. Selects Flash games without a usable cover file or EXE/LNK icon.
 3. Searches each game name and uses the first result.
 4. Skips the game if no result exists, download fails, or the image is invalid.
 5. Returns total, filled, skipped, and per-game outcomes.
 
 ## Handler workflow
 
-1. The user selects the GameDeck data root.
+1. In managed mode the data root comes from `--data-root` and is locked;
+   otherwise the user selects the GameDeck data root.
 2. The utility reads the “独立游戏” list from the existing scan catalog.
 3. Clicking a game only fills the search input. It must not start a request.
 4. The user clicks “搜索 Hub” to initiate the search.
@@ -131,14 +147,18 @@ The “一键补齐” workflow:
    `handler.js`.
 10. The extracted JS must contain `Game.ExecutableName`, `Game.GUID`,
     `Game.GameName`, and `Game.Play`, and must not exceed 2 MB.
-11. The extracted file is saved as `<game name>.js` in the selected download
-    directory. Name collisions receive a numbered suffix.
+11. The extracted file is saved as `<game name>.js` in the handler download
+    directory. The default is `download` beside `gamedecktools.exe`; a custom
+    directory may be selected when the default is unavailable. Name collisions
+    receive a numbered suffix.
 
 GameDeckTools never executes downloaded JavaScript.
 
 ## Safety invariants
 
-- Cover writes are blocked while GameDeck is running.
+- Standalone cover writes are blocked while GameDeck is running.
+- Managed cover writes are allowed only while GameDeck's managed watcher is
+  active; they never rewrite `config.json`.
 - GameDeck detection checks for `GameDeck.exe` and development Electron
   processes whose command line references GameDeck.
 - Handler downloading does not write GameDeck data and is therefore allowed
@@ -153,6 +173,12 @@ GameDeckTools never executes downloaded JavaScript.
 
 - Long paths must ellipsize inside their own container.
 - Page text is not selectable. Text inputs remain selectable and editable.
+- The managed data root is displayed but cannot be changed.
+- The default handler download directory is shown and can be replaced only when
+  the default directory cannot be created or written.
+- “Open directory” is handled by a Rust command that validates the directory
+  before asking the operating system to open it; the WebView is not granted
+  arbitrary `open_path` permission.
 - Candidate cover previews are rounded squares using `cover` fitting.
 - Clicking a cover preview does not open the source page.
 - “设为封面” belongs at the bottom of each candidate card and must remain

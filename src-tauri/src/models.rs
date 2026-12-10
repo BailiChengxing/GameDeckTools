@@ -18,7 +18,9 @@ pub struct LibraryGame {
     pub id: String,
     pub name: String,
     pub path: String,
+    pub kind: String,
     pub has_cover: bool,
+    pub has_icon: bool,
     pub cover_path: Option<String>,
 }
 

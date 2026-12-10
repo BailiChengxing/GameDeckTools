@@ -18,6 +18,8 @@ features to GameDeck.
 - Search 4399 and 7k7k by the displayed game name.
 - Preview results, choose one manually, or use the first valid result.
 - Use “一键补齐” to process all games missing covers and skip failures.
+- Treat cached EXE/LNK icons as existing artwork so those games are not shown as
+  missing or processed again.
 - Save the image under `data/covers/` and update
   `data/state/config.json`.
 - Refuse to write while GameDeck is running.
@@ -39,6 +41,21 @@ features to GameDeck.
 ```powershell
 npm install
 npm run tauri dev
+```
+
+`target/debug/gamedecktools.exe` is a development binary. It expects the Vite
+server at `http://localhost:1420` and must not be opened directly.
+
+To run the application without starting the development server, use:
+
+```text
+src-tauri/target/release/gamedecktools.exe
+```
+
+This release executable embeds the frontend. Build it without an installer with:
+
+```powershell
+npm run tauri -- build --no-bundle
 ```
 
 Local checks:

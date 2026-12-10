@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import "./App.css";
 
 type Tab = "covers" | "handlers";
@@ -20,7 +20,9 @@ interface LibraryGame {
   id: string;
   name: string;
   path: string;
+  kind: string;
   hasCover: boolean;
+  hasIcon: boolean;
   coverPath: string | null;
 }
 
@@ -78,6 +80,11 @@ interface DownloadedHandler {
   pageUrl: string;
 }
 
+interface StartupContext {
+  managed: boolean;
+  dataRoot: string | null;
+}
+
 const DATA_ROOT_KEY = "gamedecktools.dataRoot";
 const DOWNLOAD_DIR_KEY = "gamedecktools.downloadDirectory";
 
@@ -91,12 +98,26 @@ function shortPath(path: string, length = 72) {
   return path.length <= length ? path : `…${path.slice(-(length - 1))}`;
 }
 
+function artworkInfo(game: LibraryGame) {
+  if (game.hasCover) {
+    return { badge: "已设置", detail: "已有封面", tone: "success" };
+  }
+  if (game.hasIcon) {
+    return { badge: "已就绪", detail: "已有程序图标", tone: "success" };
+  }
+  return { badge: "待补", detail: "缺少封面和图标", tone: "accent" };
+}
+
 function searchHandlersHub(query: string): Promise<HandlerCandidate[]> {
   return invoke<HandlerCandidate[]>("search_handlers", { query });
 }
 
-function CoverPage() {
-  const [dataRoot, setDataRoot] = useState(() => localStorage.getItem(DATA_ROOT_KEY) || "");
+function CoverPage({ startupContext }: { startupContext: StartupContext }) {
+  const [dataRoot, setDataRoot] = useState(
+    () =>
+      (startupContext.managed ? startupContext.dataRoot : localStorage.getItem(DATA_ROOT_KEY)) ||
+      "",
+  );
   const [summary, setSummary] = useState<DataRootSummary | null>(null);
   const [games, setGames] = useState<LibraryGame[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -129,7 +150,7 @@ function CoverPage() {
         setSelectedId(current.id);
         setQuery(current.name);
       }
-      localStorage.setItem(DATA_ROOT_KEY, root);
+      if (!startupContext.managed) localStorage.setItem(DATA_ROOT_KEY, root);
     } catch (loadError) {
       setSummary(null);
       setGames([]);
@@ -157,6 +178,7 @@ function CoverPage() {
   }, [filter, games]);
 
   const chooseRoot = async () => {
+    if (startupContext.managed) return;
     const chosen = await open({
       directory: true,
       multiple: false,
@@ -252,7 +274,7 @@ function CoverPage() {
       });
       await loadRoot(summary.root);
       if (!result.total) {
-        setMessage("所有 Flash 游戏都已经有封面。");
+        setMessage("所有 Flash 游戏都已经有封面或程序图标。");
       } else {
         setMessage(
           `一键补齐完成：成功 ${result.filled} 个，跳过 ${result.skipped} 个，共处理 ${result.total} 个。`,
@@ -278,12 +300,24 @@ function CoverPage() {
             <button
               className="button small primary"
               onClick={() => void autoFill()}
-              disabled={!summary || summary.gameDeckRunning || batchRunning || searching}
+              disabled={
+                !summary ||
+                (summary.gameDeckRunning && !startupContext.managed) ||
+                batchRunning ||
+                searching
+              }
             >
               {batchRunning ? "补齐中…" : "一键补齐"}
             </button>
-            <button className="button small" onClick={chooseRoot}>
-              选择 data
+            <button
+              className="button small"
+              onClick={chooseRoot}
+              disabled={startupContext.managed}
+              title={
+                startupContext.managed ? "data 目录由 GameDeck 提供" : "选择 GameDeck data 目录"
+              }
+            >
+              {startupContext.managed ? "由 GameDeck 提供" : "选择 data"}
             </button>
           </div>
         </div>
@@ -294,7 +328,7 @@ function CoverPage() {
             <span className="path-text">{dataRoot}</span>
           </div>
         ) : (
-          <button className="empty-state" onClick={chooseRoot}>
+          <button className="empty-state" onClick={chooseRoot} disabled={startupContext.managed}>
             <strong>选择 GameDeck 数据目录</strong>
             <span>选择包含 state 和 cache 的 data 文件夹</span>
           </button>
@@ -308,10 +342,16 @@ function CoverPage() {
             </div>
             <div>
               <strong>{summary.coveredCount}</strong>
-              <span>已有封面</span>
+              <span>已有素材</span>
             </div>
             <div>
-              <strong>{summary.gameDeckRunning ? "运行中" : "可写入"}</strong>
+              <strong>
+                {startupContext.managed && summary.gameDeckRunning
+                  ? "受控运行"
+                  : summary.gameDeckRunning
+                    ? "运行中"
+                    : "可写入"}
+              </strong>
               <span>GameDeck</span>
             </div>
           </div>
@@ -327,22 +367,23 @@ function CoverPage() {
           {loadingRoot ? (
             <div className="inline-loading">正在读取游戏目录…</div>
           ) : filteredGames.length ? (
-            filteredGames.map((game) => (
-              <button
-                key={game.id}
-                className={`game-row ${game.id === selectedId ? "active" : ""}`}
-                onClick={() => selectGame(game)}
-              >
-                <span className="game-letter">{game.name.trim()[0] || "?"}</span>
-                <span className="game-copy">
-                  <strong>{game.name}</strong>
-                  <small>{game.hasCover ? "已有封面" : "缺少封面"}</small>
-                </span>
-                <span className={`badge ${game.hasCover ? "muted" : "accent"}`}>
-                  {game.hasCover ? "已设置" : "待补"}
-                </span>
-              </button>
-            ))
+            filteredGames.map((game) => {
+              const artwork = artworkInfo(game);
+              return (
+                <button
+                  key={game.id}
+                  className={`game-row ${game.id === selectedId ? "active" : ""}`}
+                  onClick={() => selectGame(game)}
+                >
+                  <span className="game-letter">{game.name.trim()[0] || "?"}</span>
+                  <span className="game-copy">
+                    <strong>{game.name}</strong>
+                    <small>{artwork.detail}</small>
+                  </span>
+                  <span className={`badge ${artwork.tone}`}>{artwork.badge}</span>
+                </button>
+              );
+            })
           ) : dataRoot ? (
             <div className="inline-empty">没有匹配的 Flash 游戏</div>
           ) : null}
@@ -356,8 +397,8 @@ function CoverPage() {
             <h2>{selectedGame?.name || "选择游戏"}</h2>
           </div>
           {selectedGame && (
-            <span className={`badge ${selectedGame.hasCover ? "success" : "accent"}`}>
-              {selectedGame.hasCover ? "已有封面" : "缺少封面"}
+            <span className={`badge ${artworkInfo(selectedGame).tone}`}>
+              {artworkInfo(selectedGame).detail}
             </span>
           )}
         </div>
@@ -383,7 +424,12 @@ function CoverPage() {
           <button
             className="button"
             onClick={() => candidates[0] && void save(candidates[0], "auto")}
-            disabled={!candidates.length || !summary || summary.gameDeckRunning || !!savingKey}
+            disabled={
+              !candidates.length ||
+              !summary ||
+              (summary.gameDeckRunning && !startupContext.managed) ||
+              !!savingKey
+            }
             title="保存第一个有效搜索结果"
           >
             自动第一张
@@ -392,7 +438,7 @@ function CoverPage() {
 
         {error && <div className="notice error">{error}</div>}
         {message && <div className="notice success">{message}</div>}
-        {summary?.gameDeckRunning && (
+        {summary?.gameDeckRunning && !startupContext.managed && (
           <div className="notice warning">
             GameDeck 正在运行。可以搜索和预览，但写入前必须先关闭 GameDeck。
           </div>
@@ -428,7 +474,11 @@ function CoverPage() {
                     </div>
                     <button
                       className="button small primary"
-                      disabled={!summary || summary.gameDeckRunning || !!savingKey}
+                      disabled={
+                        !summary ||
+                        (summary.gameDeckRunning && !startupContext.managed) ||
+                        !!savingKey
+                      }
                       onClick={() => void save(candidate, key)}
                     >
                       {savingKey === key ? "保存中…" : "设为封面"}
@@ -450,9 +500,13 @@ function CoverPage() {
   );
 }
 
-function HandlerPage() {
+function HandlerPage({ startupContext }: { startupContext: StartupContext }) {
   const [query, setQuery] = useState("");
-  const [dataRoot, setDataRoot] = useState(() => localStorage.getItem(DATA_ROOT_KEY) || "");
+  const [dataRoot, setDataRoot] = useState(
+    () =>
+      (startupContext.managed ? startupContext.dataRoot : localStorage.getItem(DATA_ROOT_KEY)) ||
+      "",
+  );
   const [indieGames, setIndieGames] = useState<LibraryGame[]>([]);
   const [gameFilter, setGameFilter] = useState("");
   const [loadingGames, setLoadingGames] = useState(false);
@@ -466,14 +520,17 @@ function HandlerPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (downloadDirectory) return;
-    void invoke<string>("default_download_directory")
+    const savedDirectory = localStorage.getItem(DOWNLOAD_DIR_KEY);
+    void invoke<string>("default_download_directory", { savedDirectory })
       .then((directory) => {
         setDownloadDirectory(directory);
         localStorage.setItem(DOWNLOAD_DIR_KEY, directory);
       })
-      .catch((directoryError) => setError(errorText(directoryError)));
-  }, [downloadDirectory]);
+      .catch((directoryError) => {
+        setDownloadDirectory("");
+        setError(errorText(directoryError));
+      });
+  }, []);
 
   const loadIndieGames = async (root: string) => {
     if (!root) return;
@@ -482,7 +539,7 @@ function HandlerPage() {
     try {
       const games = await invoke<LibraryGame[]>("list_indie_games", { root });
       setIndieGames(games);
-      localStorage.setItem(DATA_ROOT_KEY, root);
+      if (!startupContext.managed) localStorage.setItem(DATA_ROOT_KEY, root);
     } catch (loadError) {
       setIndieGames([]);
       setError(errorText(loadError));
@@ -508,6 +565,7 @@ function HandlerPage() {
   }, [gameFilter, indieGames]);
 
   const chooseDataRoot = async () => {
+    if (startupContext.managed) return;
     const chosen = await open({
       directory: true,
       multiple: false,
@@ -572,6 +630,18 @@ function HandlerPage() {
     }
   };
 
+  const openDownloadDirectory = async () => {
+    if (!downloadDirectory) return;
+    setError("");
+    try {
+      await invoke("open_handler_download_directory", {
+        directory: downloadDirectory,
+      });
+    } catch (openError) {
+      setError(errorText(openError));
+    }
+  };
+
   return (
     <section className="page-grid handler-layout">
       <aside className="panel library-panel">
@@ -580,8 +650,15 @@ function HandlerPage() {
             <span className="eyebrow">INDIE LIBRARY</span>
             <h2>独立游戏</h2>
           </div>
-          <button className="button small" onClick={chooseDataRoot}>
-            选择 data
+          <button
+            className="button small"
+            onClick={chooseDataRoot}
+            disabled={startupContext.managed}
+            title={
+              startupContext.managed ? "data 目录由 GameDeck 提供" : "选择 GameDeck data 目录"
+            }
+          >
+            {startupContext.managed ? "由 GameDeck 提供" : "选择 data"}
           </button>
         </div>
 
@@ -591,7 +668,7 @@ function HandlerPage() {
             <span className="path-text">{dataRoot}</span>
           </div>
         ) : (
-          <button className="empty-state" onClick={chooseDataRoot}>
+          <button className="empty-state" onClick={chooseDataRoot} disabled={startupContext.managed}>
             <strong>选择 GameDeck 数据目录</strong>
             <span>读取“独立游戏”分类并一键填入搜索</span>
           </button>
@@ -659,7 +736,7 @@ function HandlerPage() {
               <button
                 className="button small"
                 disabled={!downloadDirectory}
-                onClick={() => void openPath(downloadDirectory)}
+                onClick={() => void openDownloadDirectory()}
               >
                 打开目录
               </button>
@@ -771,6 +848,14 @@ function HandlerPage() {
 
 function App() {
   const [tab, setTab] = useState<Tab>("covers");
+  const [startupContext, setStartupContext] = useState<StartupContext | null>(null);
+  const [startupError, setStartupError] = useState("");
+
+  useEffect(() => {
+    void invoke<StartupContext>("startup_context")
+      .then(setStartupContext)
+      .catch((error) => setStartupError(errorText(error)));
+  }, []);
 
   return (
     <div className="app-shell">
@@ -799,7 +884,15 @@ function App() {
         </div>
       </header>
       <div className="content">
-        {tab === "covers" ? <CoverPage /> : <HandlerPage />}
+        {startupError ? (
+          <div className="notice error">{startupError}</div>
+        ) : !startupContext ? (
+          <div className="inline-loading">正在读取启动参数…</div>
+        ) : tab === "covers" ? (
+          <CoverPage startupContext={startupContext} />
+        ) : (
+          <HandlerPage startupContext={startupContext} />
+        )}
       </div>
     </div>
   );
