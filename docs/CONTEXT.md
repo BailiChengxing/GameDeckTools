@@ -88,13 +88,27 @@ Important behavior:
 4. The backend queries 4399 and 7k7k concurrently.
 5. Results are ranked by title similarity while preserving source result order
    for equal relevance. 4399 results precede 7k7k results.
-6. The user selects a result or uses the first valid result.
-7. The backend downloads the image with a source-page `Referer`, validates the
+6. 7k7k real results come from `.about_list .about_item`. The top
+   `ul.game_list` is promotional content and must not be treated as search
+   results unless a filtered fallback is required. The 7k7k adapter keeps only
+   its first result to limit unrelated entries and preview/download work.
+7. Candidate previews are fetched through Rust with the source-page `Referer`
+   so WebView hotlink restrictions do not produce empty cards.
+8. The user selects a result or uses the first valid result.
+9. The backend downloads the image with a source-page `Referer`, validates the
    file signature and size, stores it, and updates only the target game's
    `cover` field.
 
 4399 search pages are GBK-encoded. Decode them with `encoding_rs::GBK` before
 parsing. 7k7k search pages use UTF-8.
+
+The “一键补齐” workflow:
+
+1. Refuses to start while GameDeck is running.
+2. Selects Flash games without a usable cover file.
+3. Searches each game name and uses the first result.
+4. Skips the game if no result exists, download fails, or the image is invalid.
+5. Returns total, filled, skipped, and per-game outcomes.
 
 ## Handler workflow
 
@@ -140,6 +154,7 @@ GameDeckTools never executes downloaded JavaScript.
 - Long paths must ellipsize inside their own container.
 - Page text is not selectable. Text inputs remain selectable and editable.
 - Candidate cover previews are rounded squares using `cover` fitting.
+- Clicking a cover preview does not open the source page.
 - “设为封面” belongs at the bottom of each candidate card and must remain
   visible when the results area scrolls.
 - Large result sets scroll inside the result panel rather than forcing card

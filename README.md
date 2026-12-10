@@ -17,6 +17,7 @@ features to GameDeck.
 - Read Flash games from `cache/library-scan.json`.
 - Search 4399 and 7k7k by the displayed game name.
 - Preview results, choose one manually, or use the first valid result.
+- Use “一键补齐” to process all games missing covers and skip failures.
 - Save the image under `data/covers/` and update
   `data/state/config.json`.
 - Refuse to write while GameDeck is running.

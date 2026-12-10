@@ -31,11 +31,29 @@ interface CoverCandidate {
   imageUrl: string;
 }
 
+interface CoverCandidateView extends CoverCandidate {
+  previewUrl: string;
+}
+
 interface SavedCover {
   imagePath: string;
   configPath: string;
   source: string;
   imageUrl: string;
+}
+
+interface AutoFillCoverItem {
+  gameName: string;
+  filled: boolean;
+  reason: string;
+  imagePath: string | null;
+}
+
+interface AutoFillCoverResult {
+  total: number;
+  filled: number;
+  skipped: number;
+  items: AutoFillCoverItem[];
 }
 
 interface HandlerCandidate {
@@ -84,9 +102,10 @@ function CoverPage() {
   const [selectedId, setSelectedId] = useState("");
   const [filter, setFilter] = useState("");
   const [query, setQuery] = useState("");
-  const [candidates, setCandidates] = useState<CoverCandidate[]>([]);
+  const [candidates, setCandidates] = useState<CoverCandidateView[]>([]);
   const [loadingRoot, setLoadingRoot] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [batchRunning, setBatchRunning] = useState(false);
   const [savingKey, setSavingKey] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -168,8 +187,31 @@ function CoverPage() {
       const results = await invoke<CoverCandidate[]>("search_covers", {
         query: query.trim(),
       });
-      setCandidates(results);
-      if (!results.length) setMessage("没有找到可用封面，请尝试修改搜索词。");
+      const usable: CoverCandidateView[] = [];
+      for (let index = 0; index < results.length; index += 6) {
+        const batch = await Promise.all(
+          results.slice(index, index + 6).map(async (candidate) => {
+            try {
+              const previewUrl = await invoke<string>("fetch_cover_preview", {
+                imageUrl: candidate.imageUrl,
+                pageUrl: candidate.pageUrl,
+              });
+              return { ...candidate, previewUrl };
+            } catch {
+              return null;
+            }
+          }),
+        );
+        usable.push(...batch.filter((item): item is CoverCandidateView => item !== null));
+      }
+      setCandidates(usable);
+      if (!usable.length) {
+        setMessage(
+          results.length
+            ? "搜索结果没有可用封面，请尝试修改搜索词。"
+            : "没有找到可用封面，请尝试修改搜索词。",
+        );
+      }
     } catch (searchError) {
       setError(errorText(searchError));
     } finally {
@@ -177,7 +219,7 @@ function CoverPage() {
     }
   };
 
-  const save = async (candidate: CoverCandidate, key: string) => {
+  const save = async (candidate: CoverCandidateView, key: string) => {
     if (!selectedGame || !summary) return;
     setSavingKey(key);
     setMessage("");
@@ -199,6 +241,31 @@ function CoverPage() {
     }
   };
 
+  const autoFill = async () => {
+    if (!summary) return;
+    setBatchRunning(true);
+    setMessage("正在搜索并补齐缺失封面，请稍候…");
+    setError("");
+    try {
+      const result = await invoke<AutoFillCoverResult>("auto_fill_covers", {
+        root: summary.root,
+      });
+      await loadRoot(summary.root);
+      if (!result.total) {
+        setMessage("所有 Flash 游戏都已经有封面。");
+      } else {
+        setMessage(
+          `一键补齐完成：成功 ${result.filled} 个，跳过 ${result.skipped} 个，共处理 ${result.total} 个。`,
+        );
+      }
+    } catch (batchError) {
+      setError(errorText(batchError));
+      setMessage("");
+    } finally {
+      setBatchRunning(false);
+    }
+  };
+
   return (
     <section className="page-grid cover-layout">
       <aside className="panel library-panel">
@@ -207,9 +274,18 @@ function CoverPage() {
             <span className="eyebrow">FLASH LIBRARY</span>
             <h2>Flash 游戏</h2>
           </div>
-          <button className="button small" onClick={chooseRoot}>
-            选择 data
-          </button>
+          <div className="panel-actions">
+            <button
+              className="button small primary"
+              onClick={() => void autoFill()}
+              disabled={!summary || summary.gameDeckRunning || batchRunning || searching}
+            >
+              {batchRunning ? "补齐中…" : "一键补齐"}
+            </button>
+            <button className="button small" onClick={chooseRoot}>
+              选择 data
+            </button>
+          </div>
         </div>
 
         {dataRoot ? (
@@ -336,18 +412,13 @@ function CoverPage() {
               const key = `${candidate.source}:${candidate.imageUrl}`;
               return (
                 <article className="candidate-card" key={key}>
-                  <a
-                    className="candidate-image"
-                    href={candidate.pageUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      void openUrl(candidate.pageUrl);
-                    }}
-                  >
-                    <img src={candidate.imageUrl} alt={candidate.title} loading="lazy" />
-                  </a>
+                    <div className="candidate-image">
+                      <img
+                        src={candidate.previewUrl}
+                        alt={candidate.title}
+                        loading="lazy"
+                      />
+                    </div>
                   <div className="candidate-copy">
                     <div>
                       <span className={`source source-${candidate.source}`}>

@@ -9,7 +9,9 @@ use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
 use sysinfo::{ProcessesToUpdate, System};
 
-use crate::models::{DataRootSummary, LibraryGame, SavedCover};
+use crate::models::{
+    AutoFillCoverItem, AutoFillCoverResult, DataRootSummary, LibraryGame, SavedCover,
+};
 
 const MAX_COVER_BYTES: usize = 15 * 1024 * 1024;
 
@@ -294,6 +296,76 @@ pub async fn save_cover(
     })
 }
 
+pub async fn auto_fill_covers(root: &str) -> Result<AutoFillCoverResult, String> {
+    let root_path = prepare_root(root)?;
+    if game_deck_running() {
+        return Err("GameDeck 正在运行。请关闭 GameDeck 后再一键补齐封面。".into());
+    }
+    let missing = flash_games(root)?
+        .into_iter()
+        .filter(|game| !game.has_cover)
+        .collect::<Vec<_>>();
+    let total = missing.len();
+    let mut items = Vec::with_capacity(total);
+    let mut filled = 0;
+    for game in missing {
+        let candidates = match crate::cover_sources::search(&game.name).await {
+            Ok(candidates) => candidates,
+            Err(error) => {
+                items.push(AutoFillCoverItem {
+                    game_name: game.name,
+                    filled: false,
+                    reason: error,
+                    image_path: None,
+                });
+                continue;
+            }
+        };
+        let Some(candidate) = candidates.first() else {
+            items.push(AutoFillCoverItem {
+                game_name: game.name,
+                filled: false,
+                reason: "没有找到搜索结果。".into(),
+                image_path: None,
+            });
+            continue;
+        };
+        match save_cover(
+            root_path.to_string_lossy().as_ref(),
+            &game.id,
+            &candidate.image_url,
+            &candidate.page_url,
+            &candidate.source,
+        )
+        .await
+        {
+            Ok(saved) => {
+                filled += 1;
+                items.push(AutoFillCoverItem {
+                    game_name: game.name,
+                    filled: true,
+                    reason: format!("已使用 {} 的封面。", candidate.source),
+                    image_path: Some(saved.image_path),
+                });
+            }
+            Err(error) => {
+                items.push(AutoFillCoverItem {
+                    game_name: game.name,
+                    filled: false,
+                    reason: error,
+                    image_path: None,
+                });
+            }
+        }
+    }
+    Ok(AutoFillCoverResult {
+        total,
+        filled,
+        skipped: total.saturating_sub(filled),
+        items,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -432,6 +504,57 @@ mod tests {
                 .unwrap(),
             saved.image_path
         );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    #[ignore = "live network smoke test"]
+    async fn live_auto_fill_writes_first_valid_cover() {
+        let root = std::env::temp_dir().join(format!(
+            "gamedecktools-auto-fill-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        fs::create_dir_all(root.join("state")).unwrap();
+        fs::create_dir_all(root.join("cache")).unwrap();
+        fs::write(
+            root.join("layout.json"),
+            serde_json::to_vec(&json!({"version": 2})).unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            root.join("state").join("config.json"),
+            serde_json::to_vec(&json!({"games": {}})).unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            root.join("cache").join("library-scan.json"),
+            serde_json::to_vec(&json!({
+                "lastScan": [{
+                    "id":"flash/森林冰火人.swf",
+                    "name":"森林冰火人",
+                    "category":"flash",
+                    "path":"D:/森林冰火人.swf"
+                }]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let result = auto_fill_covers(root.to_string_lossy().as_ref())
+            .await
+            .expect("live auto fill");
+        assert_eq!(result.total, 1);
+        assert_eq!(result.filled, 1);
+        assert_eq!(result.skipped, 0);
+        assert!(result.items[0]
+            .image_path
+            .as_deref()
+            .map(Path::new)
+            .map(Path::is_file)
+            .unwrap_or(false));
         let _ = fs::remove_dir_all(root);
     }
 }

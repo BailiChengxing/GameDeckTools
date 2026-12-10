@@ -65,3 +65,21 @@ pub struct DownloadedHandler {
     pub verified: bool,
     pub page_url: String,
 }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoFillCoverItem {
+    pub game_name: String,
+    pub filled: bool,
+    pub reason: String,
+    pub image_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoFillCoverResult {
+    pub total: usize,
+    pub filled: usize,
+    pub skipped: usize,
+    pub items: Vec<AutoFillCoverItem>,
+}

@@ -200,9 +200,16 @@ a {
 
 .panel-heading {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
   gap: 12px;
+}
+
+.panel-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
 }
 
 .panel-heading h2,
@@ -542,6 +549,7 @@ a {
   overflow: hidden;
   border-radius: 12px;
   background: #0d1020;
+  cursor: default;
 }
 
 .candidate-image img {

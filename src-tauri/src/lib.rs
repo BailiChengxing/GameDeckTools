@@ -6,7 +6,8 @@ mod models;
 use std::fs;
 
 use models::{
-    CoverCandidate, DataRootSummary, DownloadedHandler, HandlerCandidate, LibraryGame, SavedCover,
+    AutoFillCoverResult, CoverCandidate, DataRootSummary, DownloadedHandler, HandlerCandidate,
+    LibraryGame, SavedCover,
 };
 use tauri::Manager;
 
@@ -33,6 +34,16 @@ fn is_game_deck_running() -> bool {
 #[tauri::command]
 async fn search_covers(query: String) -> Result<Vec<CoverCandidate>, String> {
     cover_sources::search(&query).await
+}
+
+#[tauri::command]
+async fn fetch_cover_preview(image_url: String, page_url: String) -> Result<String, String> {
+    cover_sources::preview(&image_url, &page_url).await
+}
+
+#[tauri::command]
+async fn auto_fill_covers(root: String) -> Result<AutoFillCoverResult, String> {
+    gamedeck::auto_fill_covers(&root).await
 }
 
 #[tauri::command]
@@ -83,6 +94,8 @@ pub fn run() {
             list_indie_games,
             is_game_deck_running,
             search_covers,
+            fetch_cover_preview,
+            auto_fill_covers,
             save_cover,
             search_handlers,
             download_handler,

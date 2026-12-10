@@ -13,7 +13,12 @@ The first functional version is implemented:
 
 - Flash covers can be searched, selected, downloaded, and written into a
   GameDeck portable data directory.
+- “一键补齐” fills every missing cover with the first valid result and skips
+  games with no result or invalid images.
 - 4399 and 7k7k adapters are implemented.
+- 7k7k parses the real search section instead of the promotional game list.
+- 7k7k returns at most one candidate by default.
+- Candidate previews are proxied through Rust to avoid hotlink failures.
 - SplitScreen Hub handlers can be searched by game name.
 - The handler `.nc` package can be downloaded, `handler.js` extracted, and the
   required Nucleus markers validated.
@@ -45,8 +50,8 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 Last result:
 
-- 7 local tests passed.
-- 3 live network tests ignored by default.
+- 8 local tests passed.
+- 5 live network tests ignored by default.
 - 0 failures.
 
 ### Live network smoke tests
@@ -55,12 +60,15 @@ Last result:
 cargo test --manifest-path src-tauri/Cargo.toml live_ -- --ignored --nocapture
 ```
 
-Last result: 3 tests passed.
+Last result: 5 tests passed.
 
 Verified cases:
 
 - `森林冰火人` produces 4399 cover results.
 - A 4399 cover is downloaded and written to a temporary GameDeck data layout.
+- 7k7k returns related `无敌流浪汉7` results without the promotional
+  `game_list` entries, and its preview is downloadable.
+- Auto-fill downloads and writes the first valid cover for a missing game.
 - SplitScreen Hub returns the Terraria handler.
 - The Terraria `.nc` package downloads successfully.
 - `handler.js` is extracted and contains the expected Nucleus markers.
@@ -89,9 +97,6 @@ Vite hot reload.
   either adapter.
 - Hub search uses an unofficial public Meteor DDP subscription rather than a
   documented versioned REST API.
-- Remote preview images are rendered directly by the WebView. Some image hosts
-  may reject hotlinking or return broken images. If this persists, add a Rust
-  preview proxy that downloads bytes and returns a data URL.
 - GameDeck running detection is process-name/command-line based. It covers the
   packaged application and the normal development Electron command, but it is
   not a filesystem lock.
@@ -114,9 +119,9 @@ Vite hot reload.
 ## Recommended next work
 
 1. Perform a manual visual acceptance pass at the minimum window size.
-2. Add a Rust image-preview proxy if any 4399 or 7k7k thumbnails remain broken.
-3. Add a small UI test for “click independent game → fill only → search button
+2. Add a small UI test for “click independent game → fill only → search button
    triggers request”.
+3. Add a UI test for one-click fill progress and skipped-item reporting.
 4. Consider aligning generated cover filenames with GameDeck's 20-character
    SHA-1 prefix convention as cleanup, without changing the configured path
    semantics.
