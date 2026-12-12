@@ -73,7 +73,7 @@ cargo test --manifest-path src-tauri/Cargo.toml live_ -- --ignored --nocapture
 
 These cover:
 
-- 4399 search and cover writing for 森林冰火人.
+- 4399 search and cover writing for swf.
 - 7k7k search availability through the combined cover search.
 - SplitScreen Hub search, package download, extraction, and validation for
   Terraria.
